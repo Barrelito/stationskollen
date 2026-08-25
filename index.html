@@ -535,14 +535,14 @@
                         if (storedVersion < TEMPLATE_VERSION) {
                             const migrated = { ...stored, weekly: migrateWeeklyTemplate(stored.weekly, storedVersion), version: TEMPLATE_VERSION };
                             await templateDocRef.set(migrated);
-                            setTemplates(migrated);
+                            setTemplates({ ...migrated, fromDb: true });
                         } else {
-                            setTemplates(stored);
+                            setTemplates({ ...stored, fromDb: true });
                         }
                     } else {
                         const defaultTemplates = { weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION };
                         await templateDocRef.set(defaultTemplates);
-                        setTemplates(defaultTemplates);
+                        setTemplates({ ...defaultTemplates, fromDb: true });
                     }
                 } catch (e) {
                     setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION });
@@ -554,7 +554,7 @@
                 if (!db) throw new Error("Databas ej tillgänglig.");
                 const templateDocRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('chores').doc('templates');
                 await templateDocRef.set({ weekly: newWeekly, adhoc: newAdhoc, version: TEMPLATE_VERSION });
-                setTemplates({ weekly: newWeekly, adhoc: newAdhoc, version: TEMPLATE_VERSION });
+                setTemplates({ weekly: newWeekly, adhoc: newAdhoc, version: TEMPLATE_VERSION, fromDb: true });
             };
 
             const initializeLocalDemoData = () => {
@@ -566,6 +566,22 @@
                 setTasks(freshTasks);
                 setMissedTasks([]);
                 setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION });
+            };
+
+            // Sysslor som finns i mallen men saknas i den pågående veckan (t.ex. nyss tillagda i
+            // adminpanelen). Returnerar en komplett ny lista, eller null om inget saknas.
+            // Kräver att mallen är hämtad från databasen – annars skulle en klient utan
+            // databaskoppling kunna lägga tillbaka sysslor som tagits bort i adminpanelen.
+            const withMissingTemplateTasks = (weekTasks, currentTemplates) => {
+                if (!currentTemplates || !currentTemplates.fromDb) return null;
+                const existingIds = new Set(weekTasks.map(t => t.id));
+                const missing = [];
+                const addIfMissing = (task, isAdHoc) => {
+                    if (!existingIds.has(task.id)) missing.push({ ...task, done: false, signedBy: '', completedAt: null, isAdHoc });
+                };
+                Object.values(currentTemplates.weekly || {}).forEach(taskList => (taskList || []).forEach(task => addIfMissing(task, false)));
+                (currentTemplates.adhoc || []).forEach(task => addIfMissing(task, true));
+                return missing.length > 0 ? [...weekTasks, ...missing] : null;
             };
 
             const initializeNewWeek = async (docRef, weekId, carryOverTasks) => {
@@ -638,6 +654,12 @@ if (data.weekId !== currentWeekId) {
     // så att inga gamla uppgifter följer med.
     await initializeNewWeek(docRef, currentWeekId, []);
 } else {
+                            // Nya sysslor i mallen ska synas direkt, inte först vid veckoskiftet.
+                            const syncedTasks = withMissingTemplateTasks(data.tasks || [], templates);
+                            if (syncedTasks) {
+                                await docRef.update({ tasks: syncedTasks });
+                                return; // lyssnaren triggas igen med den kompletterade listan
+                            }
                             setTasks(data.tasks || []);
                             setMissedTasks(data.missedTasks || []);
                         }
