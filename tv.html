@@ -24,15 +24,15 @@
         }
         .tv-grid {
             display: grid;
-            grid-template-columns: repeat(5, 1fr); 
-            gap: 20px;
+            grid-template-columns: repeat(7, 1fr); 
+            gap: 14px;
             height: calc(100vh - 180px);
         }
         .day-card {
             background: rgba(15, 23, 42, 0.8);
             border: 2px solid #1e293b;
             border-radius: 20px;
-            padding: 24px;
+            padding: 18px;
             display: flex;
             flex-direction: column;
         }
@@ -55,12 +55,12 @@
         
         /* TEXTSTORLEKAR FÖR TV */
         .task-text { 
-            font-size: 22px; /* Rejält uppskalad text */
+            font-size: 19px; /* Rejält uppskalad text */
             font-weight: 600; 
             line-height: 1.3; 
         }
         .day-title {
-            font-size: 32px; /* Mycket tydliga dagar */
+            font-size: 27px; /* Mycket tydliga dagar */
             font-weight: 800;
             color: #facc15;
         }
@@ -130,7 +130,7 @@
                 return acc;
             }, {});
 
-            const days = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag'];
+            const days = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 
             return (
                 <div>

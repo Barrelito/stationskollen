@@ -177,8 +177,32 @@
                 { id: 'fri_1', text: 'Rengöring vagnhall', day: 'Fredag' },
                 { id: 'fri_2', text: 'Storrengöring reservbil/Flexbil 9030', day: 'Fredag' },
             ],
-            Saturday: [], 
+            Saturday: [
+                { id: 'sat_1', text: 'Räkna läkemedel reservbil + förrådet', day: 'Lördag' },
+            ],
+            Sunday: [
+                { id: 'sun_1', text: 'Räkna läkemedel reservbil + förrådet', day: 'Söndag' },
+            ],
         };
+
+        // Höjs när nya sysslor ska nå mallar som redan är sparade i databasen.
+        const TEMPLATE_VERSION = 2;
+
+        // Sysslor som tillkommit efter en viss mallversion. De läggs in i sparade mallar en gång,
+        // och bara om id:t saknas – sysslor som admin tagit bort kommer alltså inte tillbaka.
+        const TEMPLATE_ADDITIONS = [
+            { version: 2, dayKey: 'Saturday', task: { id: 'sat_1', text: 'Räkna läkemedel reservbil + förrådet', day: 'Lördag' } },
+            { version: 2, dayKey: 'Sunday', task: { id: 'sun_1', text: 'Räkna läkemedel reservbil + förrådet', day: 'Söndag' } },
+        ];
+
+        function migrateWeeklyTemplate(weekly, fromVersion) {
+            const updated = { ...(weekly || {}) };
+            TEMPLATE_ADDITIONS.filter(a => a.version > fromVersion).forEach(({ dayKey, task }) => {
+                const dayList = updated[dayKey] || [];
+                if (!dayList.some(t => t.id === task.id)) updated[dayKey] = [...dayList, task];
+            });
+            return updated;
+        }
 
         const DEFAULT_ADHOC_TASKS = [
             { id: 'ad_1', text: 'Tidningar (Släng/Sortera)', day: 'Vid behov' },
@@ -221,7 +245,7 @@
 
             const daysMap = {
                 'Monday': 'Måndag', 'Tuesday': 'Tisdag', 'Wednesday': 'Onsdag',
-                'Thursday': 'Torsdag', 'Friday': 'Fredag', 'Saturday': 'Lördag', 'AdHoc': 'Vid behov/Övrigt'
+                'Thursday': 'Torsdag', 'Friday': 'Fredag', 'Saturday': 'Lördag', 'Sunday': 'Söndag', 'AdHoc': 'Vid behov/Övrigt'
             };
 
             const updateWeeklyTask = (day, index, newText) => {
@@ -295,7 +319,7 @@
             return (
                 <div className="flex flex-col h-full">
                 <div className="flex overflow-x-auto pb-2 mb-4 gap-2 border-b border-gray-200" style={{scrollbarWidth: 'none'}}>
-                    {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(day => (
+                    {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => (
                     <button key={day} onClick={() => setActiveTab(day)}
                         className={`px-4 py-2 rounded-full whitespace-nowrap text-sm font-bold transition-colors ${activeTab === day ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
                         {daysMap[day]}
@@ -506,14 +530,22 @@
                 try {
                     const snapshot = await templateDocRef.get();
                     if (snapshot.exists) {
-                        setTemplates(snapshot.data());
+                        const stored = snapshot.data();
+                        const storedVersion = stored.version || 1;
+                        if (storedVersion < TEMPLATE_VERSION) {
+                            const migrated = { ...stored, weekly: migrateWeeklyTemplate(stored.weekly, storedVersion), version: TEMPLATE_VERSION };
+                            await templateDocRef.set(migrated);
+                            setTemplates(migrated);
+                        } else {
+                            setTemplates(stored);
+                        }
                     } else {
-                        const defaultTemplates = { weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS };
+                        const defaultTemplates = { weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION };
                         await templateDocRef.set(defaultTemplates);
                         setTemplates(defaultTemplates);
                     }
                 } catch (e) {
-                    setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS });
+                    setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION });
                 }
             };
             
@@ -521,8 +553,8 @@
             const saveTemplates = async (newWeekly, newAdhoc) => {
                 if (!db) throw new Error("Databas ej tillgänglig.");
                 const templateDocRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('chores').doc('templates');
-                await templateDocRef.set({ weekly: newWeekly, adhoc: newAdhoc });
-                setTemplates({ weekly: newWeekly, adhoc: newAdhoc });
+                await templateDocRef.set({ weekly: newWeekly, adhoc: newAdhoc, version: TEMPLATE_VERSION });
+                setTemplates({ weekly: newWeekly, adhoc: newAdhoc, version: TEMPLATE_VERSION });
             };
 
             const initializeLocalDemoData = () => {
@@ -533,7 +565,7 @@
                 DEFAULT_ADHOC_TASKS.forEach(task => freshTasks.push({ ...task, done: false, signedBy: '', completedAt: null, isAdHoc: true }));
                 setTasks(freshTasks);
                 setMissedTasks([]);
-                setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS });
+                setTemplates({ weekly: DEFAULT_WEEKLY_TASKS_TEMPLATE, adhoc: DEFAULT_ADHOC_TASKS, version: TEMPLATE_VERSION });
             };
 
             const initializeNewWeek = async (docRef, weekId, carryOverTasks) => {
@@ -701,7 +733,7 @@ if (data.weekId !== currentWeekId) {
                 return acc;
             }, {});
 
-            const orderedDays = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag'];
+            const orderedDays = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
             const visibleDays = orderedDays.filter(day => tasksByDay[day] && tasksByDay[day].length > 0);
             const adHocTasks = tasks.filter((t) => t.isAdHoc);
 
